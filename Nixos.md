@@ -524,6 +524,85 @@ What we did here is simple, just change the flake to perSystem.
 2. Consider repository/linting.nix
 3. Condier neovim treesitter-context, read nixvim doc by the way.
 
+## Session 12
+### Notes on previous homework
+The importing of the nixfmt project actually also brings a nixfmt as a flake result. By default treefmt-nix will set the `formatter.<system>` attribute of the flake, used by the `nix fmt` command.
+
+When starting with a new programming language, please make good use of the inspecttree. 
+
+### Remove the hardcode x86_64
+Originally,
+```nix
+  config = {
+    nixos.modules.base = {
+      users.users.lzabry = {
+        packages = [
+          config.flake.packages.x86_64-linux.pug
+        ];
+      };
+    };
+```
+The problem here is I am using my result defined in perSystem, but I am hard coding the x86_64-linux part. 
+
+After,
+```nix
+  config = {
+    nixos.modules.base = {pkgs, ...}: {
+      users.users.lzabry = {
+        packages = [
+          (withSystem pkgs.stdenv.system (perSystemArgs: perSystemArgs.config.packages.pug))
+        ];
+      };
+    };
+```
+
+The withSystem is a function provided at the top level of flake-part modules. It takes two arguments. First it needs the system of the current nixos(After all it needs to select one system from perSystem). The second argument is just a function, that takes the configuration for that system and returns the pug package.
+
+After the modification I can use `nom flake check --print-out-paths`. Then I do git stash and nom check again, and I can compare the deriviation result. 
+
+
+### How many pkgs instantiaon do we have for infra repo?
+Three. perSystem, nixos, pug.
+First, do we need three instantiations? Are there any good reasons? Actually no. By making them using then same instantiation, we reduce the evaluation time, and we can have the same config for them (unfree software etc... also the same overaly).
+How do we know that they are different instantiations? 
+
+We need to get access to pug's pkgs. We know that, evalNixvim provides pkgs to its modules through _module.args.
+We can access through debug, and declare a new option for it `options.pug.configuration`, so that we can access it through nix repl.
+```nix
+    perSystem = perSystemArgs @ {system, ...}: {
+      options.pug.configuration = lib.mkOption {
+        type = lib.types.attrs;
+        readOnly = true;
+        default = lib'.nixvim.evalNixvim {
+          inherit system;
+          modules = [config.pug.module];
+        };
+      };
+      config = {
+        packages.pug = perSystemArgs.config.pug.configuration.config.build.package;
+
+        checks.pug =
+          perSystemArgs.config.packages.pug;
+      };
+    };
+```
+
+Okay now we can access pkgs in nix repl. How do we acutally check whether they are the same or different instantiation?
+
+```nix
+xxx.pkgs = {
+...
+} // {_unique_id = "foo";};
+```
+
+Then in nix repl, we can do
+```nix
+debug.nixos.configurations.golden.configuration.pkgs._unique_id
+```
+and it is not there, as expected.
+
+### Homework
+Right now you have two formatters, the one inside neovim and the one that is used for multiple files. This inconsistency needs to be solved explicitly.
 # Session from Online Video
 
 ## Introudction
