@@ -603,6 +603,27 @@ and it is not there, as expected.
 
 ### Homework
 Right now you have two formatters, the one inside neovim and the one that is used for multiple files. This inconsistency needs to be solved explicitly.
+## Session 13
+### How do we obtain the pkgs instance from perSystem in the nixvim?
+We can just take the pkgs from the perSystemArgs because we define pug under perSystem. And after reading nixvim doc, we realize that we can use `nixpkgs.pkgs` to set the pkg.
+So how does nixvim instantiate its own pkgs instance at the first place? By checking the default.nix and flake.nix, we realize that they simply use the flake lock's nixpkgs source to call that for pkgs instantiation.
+
+### How do we set the pkgs for the nixos?
+We use `withSystem` to obatian pkgs instance. THen we can use `nixpkgs.pkgs = `. And this will cause infinite recursion.
+Systems depend on nixos configuration (systems). perSystem depends on systems. nixos configuration (pkgs) depend on perSystem. How do we solve this?
+welp the systems do not have to rely on nixos configuration. Our strategy is to create nixos.configuration.name.hardware.system
+
+
+### What about the nixpkgs defined in nixos?
+You can check `NIX_PATH` environment variable. It will show you some values preset. The first one is a channel. We, however do not want channels. It is not controlled by us. It is done by 3 steps:
+1. set a value for nix.nixPath 2. Use nix channel command to delete all channels 3. nix channel enable = false. Allt these are nixos module options.
+
+
+### Homework
+1. Nixvim formatter to be the same as project
+2. Read the commit history for the nixvim pull request. (lib/overlay.nix)
+3. 
+
 # Session from Online Video
 
 ## Introudction
