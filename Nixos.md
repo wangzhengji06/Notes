@@ -622,8 +622,118 @@ You can check `NIX_PATH` environment variable. It will show you some values pres
 ### Homework
 1. Nixvim formatter to be the same as project
 2. Read the commit history for the nixvim pull request. (lib/overlay.nix)
-3. 
+3. Make sure to fix the infinite recursion problem.
 
+##
+
+
+## Session 14
+### What if we want to specify what software we needed to use as free
+We are using flake, so everything is evaluated in pure mode. We need to find a way to define unfree softwares we need. 
+Notice here that we are provide a list of strings for options, this allows us to directly consume what is defined inside this list.
+
+By saing `config.allowUnfreePackages = perSystemArgs.config.nixpkgs.config.allowUnfreePackages`, we can directly pass the config.
+
+```nix
+perSystem = perSystemArgs @ {system, ...}: {
+    config = {
+      _module.args.pkgs = import inputs.nixpkgs {
+        inherit (perSystemArgs.config.nixpkgs) config;
+        inherit system;
+        overlays = [];
+      };
+
+      files.writer.app = true;
+    };
+    options.nixpkgs.config.allowUnfreePackages = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+	  default= [];
+    };
+```
+
+
+Then you can provide unfree software by using the following.
+
+```nix
+perSystem.nixpkgs.config.allowUnfreePackages = ["google-chrome"];
+```
+
+
+But one thing here, did you notice that I set the default value for this option to be an empty list? Without providing this empty list, it won't throw error, because of nix's laziness.
+
+### Pug provided via overlay
+Currently we are providing pug as a flake output, which is a packages. This is an anti-pattern. Why? We do not have to provide pug as a seperate package set. We can actually add it to our pkgs. That way, it is automatically inlcuded for any path that pkgs is supposed to be passed. You can also make use of such `callPackage` pattern in the future.
+
+We start from what it will end up looking like
+```nix
+packages.pug = pkgs.pug.config.build.package;
+checks.pug = pkgs.pug.config.build.package;
+```
+
+
+Then the way of importing it into nixos system would be as follows
+```nix
+ users.users.lzabry = {
+        packages = [
+          pkgs.pug.config.build.package
+        ];
+```
+
+
+Now we want to use the following to add pug into the pkgs. Notice here that we add another new option for perSystem. We make use overlay.
+
+```nix
+    perSystem = {pkgs, ...}: {
+      nixpkgs.overlays = [
+        (final: prev: {
+          pug = lib'.nixvim.evalNixvim {
+            modules = [
+              {nixpkgs.pkgs = final;}
+              config.pug.module
+            ];
+          };
+        })
+      ];
+```
+
+We go and declare the option for perSystem.nixpkgs.overlays
+```nix
+    options.nixpkgs = {
+      config.allowUnfreePackages = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [];
+      };
+      overlays = lib.mkOption {
+        type = lib.types.listOf (lib.mkOptionType {
+          name = "nixpkgs-overlay";
+          description = "nixpkgs overlay";
+          check = lib.isFunction;
+          merge = lib.mergeOneOption;
+        });
+        default = [];
+      };
+```
+
+Also we define legacyPackages to just be pkgs. When you do something like `nix run .#xxx`, then the xxx is checking against `legacyPackage / apps / packages.` So we just make it pkgs, this make everything easier.
+```nix
+perSystem = perSystemArgs @ {
+    system,
+    pkgs,
+    ...
+  }: {
+    config = {
+      legacyPackages = pkgs;
+      _module.args.pkgs = import inputs.nixpkgs {
+        inherit (perSystemArgs.config.nixpkgs) config overlays;
+        inherit system;
+
+      };
+```
+
+### Homework
+1. nixpkgs.nix line 17. Figure out what does that line do and consider whether I want it.
+2. Set up goto definition lsp keymap.
+3. jumping nix.
 # Session from Online Video
 
 ## Introudction
@@ -1809,3 +1919,4 @@ ovl2 = final: prev: { ... };
 combined1 = pkgs.lib.composeExtensions ovl1 ovl2;
 combined2 = pkgs.lib.composeManyExtensions [ ovl1 ovl2 ];
 ```
+
