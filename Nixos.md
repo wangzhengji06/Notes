@@ -734,6 +734,107 @@ perSystem = perSystemArgs @ {
 1. nixpkgs.nix line 17. Figure out what does that line do and consider whether I want it.
 2. Set up goto definition lsp keymap.
 3. jumping nix.
+## Session 15
+### The importing of nixpkgs.nix
+This is a self-contained module. We are impoting nixpkgs.nix as a nixos module into a flake-part module. 
+
+### Checking real diff without zdiff3
+```bash
+git diff --no-ext-diff
+```
+
+### WHy does sometimes pattern parameters work over the signle named pattern
+```nix
+extraArgs = mapAttrs
+  (name: _: args.${name} or config._module.args.${name})
+  (functionArgs f);
+
+# Call your module function
+f (args // extraArgs)
+```
+
+Notice that it uses functionArgs to determine which additional arguments to retrieve from config._module.args.
+If you pass a singled named pattern, you will get nothing.
+
+### Hyprland, Wayland, X3...
+Wayland is a protocol, hyprland is an implementation. 
+
+### Providing homemanager option
+
+```nix
+users.lzabry.home.gui = {
+
+};
+```
+
+And sideway we touched a topic that, we want to find all the config that we use for home manager. Then we go inside nix repl and search for `debug.config.nixos.configurations.golden.configuration.graph`, and we use `nix eval .#<path>` and we can see the dependency graph. However, we cannot get the homemanager's dependency graph when we try to visit `debug.config.nixos.configuration.golden.configuration.config.home-manager.users.lzabry.graph`
+
+### Submodule is not acutally a module
+Submodule is used to create a nested module evaluation; you can say it is just used to define configuration.
+
+### Homework
+1. Review nixpkgs.nix as the module, and understand what it does.
+2. Expore the jumping.nix keymap
+## Session 16
+### Creating home manager option
+Acutally this session is focus on this.
+
+Before:
+```nix
+nixos.modules.pc = {
+  home-manager.users.lzabry = {pkgs, ...}: {
+    home.packages = with pkgs; [
+      nerd-fonts._0xproto
+    ];
+  };
+```
+
+After
+```nix
+users.lzabry.home.base = {pkgs, ...}: {
+  home.packages = with pkgs; [
+    nerd-fonts._0xproto
+  ];
+```
+
+WHat we did here is we make everything we defined inside home manager, which is used in a nixos module, to a flake-part option.
+
+How do we use this flake-part option?
+
+```nix
+{
+  lib,
+  config,
+  ...
+}: {
+  options.users.lzabry.home.base = lib.mkOption {
+    type = lib.types.deferredModule;
+    apply = module: {
+      key = "base";
+      imports = [module];
+    };
+  };
+  config.nixos.modules.base = {
+    home-manager.users = lib.attrsets.mapAttrs (name: {home, ...}: home.base) config.users;
+  };
+}
+```
+
+What is happening here?  We use the defferedModule because this is going to be a home manager module. ALso notice that submodule is just a way of creating nexted option and config.
+
+What we essentially want is `home-manager.users.lzabry = config.users.lzabry.home` inside our created nixos module. We uuse mapAttrs to avoid writing lzabry twice.
+
+### Checking what homemanager options do I have
+```nix
+nix eval .#debug.config.nixos.configurations.golden.configuration.options.home-manager.users.valueMate.attrs.lzabry.configuration.graph --json | fx
+```
+
+Use this and you can expore the home manager option
+### Homework
+1. Check infra/modules/netowrking/pc.nix -> dhcpcd.wait="background"; WHat does it do?
+2. Add fx
+3. Consider replacing nix-output-monitor with rom
+4. Consider the neivim file-management.nix
 # Session from Online Video
 
 ## Introudction
