@@ -1,5 +1,4 @@
 # Session with Dawn
-
 ## Session 1
 
 ### Nixos command
@@ -835,6 +834,86 @@ Use this and you can expore the home manager option
 2. Add fx
 3. Consider replacing nix-output-monitor with rom
 4. Consider the neivim file-management.nix
+## Session 17
+### File-Management
+Pretty intuitive, check by yourself
+
+### Hyprland explanation
+We define the hyprland config as, each attribute maps to an `hl.<name>(..)`.
+
+if it is something like `mod = {_var = "SUPER";}` , it actually means mod = "SUPER".
+
+if We provide a name like `mod = {_var = "SUPER"; name = dom;}` then dom = "SUPER"
+
+Do we need to define mod? Becuase we are already using nix to generate lua code, we can use syntax like let in etc. 
+
+The reason why we declare mod as a home-manager option is because we want to reuse it everywhere.
+
+We defined the option this way:
+```nix
+options.wayland.windowManager.hyprland.mod = lib.mkOption {
+      type = lib.types.str;
+      default = "SUPER";
+    };
+```
+
+Then we make use of it
+```nix
+let
+inherit (homeManagerArgs.config.wayland.windowManager.hyprland) mod;
+in {
+wayland.windowManager.hyprland = {
+bind = lib.concatLists [
+[{_args = ["${mod} + SHIFT + CTRL + q"]}]]
+```
+
+
+### A pattern to be remembered: hjkl
+```nix
+hjkl = mods: f:
+        {
+          h = "l";
+          j = "d";
+          k = "u";
+          l = "r";
+        }
+        |> lib.mapAttrsToList (k: d: {
+          _args = [
+            "${mods} + ${k}"
+            (f d)
+          ];
+        });
+```
+
+What this does is it auomate all the key definitions related to left down up right to hjkl.
+
+For example,
+```nix
+(hjkl "${mod}" (d: lib.generators.mkLuaInline ''hl.plugin.hy3.move_focus("${d}")''))
+```
+
+
+### Hyrpland option explanation
+difference between fullscreen vs maximized: maximized will not cover the panel, but full screen will cover the pannellls
+
+### Long list of Problem met
+1. We found out that in the past we provide the xdg configuration in nixos config. It automatically set the `hardware.graphics.enable=true`. This problem was solved by grok.
+2. There is some problem with vm and home-manager. We solve it by using 
+```nix
+home-manager.useUserPackages = true;
+```
+and
+```nix
+environment.pathsToLink = ["/share/applications" "/share/xdg-desktop-portal"]; 这个nixosconfig
+```
+3. The kitty always cover the other terminal. by setting `remember_window_size = "no";`, we fixed the issue.
+### Homework
+1. Consider using bootvine, try with and without dhcpcd = 'background'
+2. Set the default editor, check infra for reference
+3. Replace nom with rom
+4. Figure out how you end up with `hardware.graphics.enable = true`
+5. Consider moving audio bluetooth and gpu into the hardware/io directory
+6. Make this workspace tabz
 # Session from Online Video
 
 ## Introudction
