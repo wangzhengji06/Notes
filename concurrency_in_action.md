@@ -50,3 +50,56 @@ std::lock_guard<std::mutex> lock_b(rhs.m, std::adopt_lock); // 接管，负责�
 ```
 
 Or if you are using C++17, you can just use std::scoped_lock
+
+## Avoding deadlock
+
+Idea is simple, don't wait for another thread if there's a chance that it is waiting for you.
+
+1. Avoid nested lock: don't acquire a lock if you already hold one. If you need mutiple locks, use std::lock or std::scoped_lock
+2. Avoid calling user-supplied code while holding a lock
+3. If we have to acquire two or more locks, and we cannot acquire them as a signle operation with std::lock, we need to acquire them in the same order in every thread. But this is not always possible. For exmaple the double linked list example, you bascially ban the reverse traversal.
+4. Use Lock Hierachy. Write a custom hiercarchial_mutex class such that when code tries to lock a mutex, it isn't permitted to lock that mutex if it already holds a lock from a lower layer.
+
+## Unique Lock
+
+More flexible than lock_guard. It does not have to own the mutex. Becuase there is a flag to be checked, it has some performance penalty compared to lock_guard.  
+But it is better in the following cases: 1. deferred locking, initially dont take the lock until later 2. Transfer the ownership of lock from one scope to another.
+
+## Transfer mutex owernship between scopes
+
+A possible use is to allow function to lock a mutex, and transfer ownership of the lock to the caller, so the caller can then perform additional actions under the protection of the same lock.
+
+## Locking at an appropriate granularity
+
+In general, a lock should be held for only the minimum possible time needed to perform the required operations.
+if you dont hold the required locks for the entire duration of an operation, you're exposing yourself to race conditions.
+
+## Alternative facilities for protecting shared data
+
+An extreme case is when the shared data needs protection only from concurrent access while being initialized, but after that no explicit synchronization is required.
+
+Suppose you have some resource that is expensive to construct so you use lazy initialization, but once constructed it is okay to use concurrently.
+
+C++ use std::once_flag and std::call_once.
+
+```cpp
+std::shared_ptr<some_resource> resource_ptr;
+std::once_flag resource_flag;
+void init_resource()
+{
+    resource_ptr.reset(new some_resource);
+}
+void foo()
+{
+    std::call_once(resource_flag, init_resource);
+    resource_ptr->do_something();
+}
+```
+
+But once_flag is not copyable and moveable.
+
+Another problem is the static variable defined inside the class. Before C++11, when mutiple threads pass through the class, it could have data race, but this is already sovled in C++11.
+
+## Protect Rarely updated data structures
+
+Like DNS cache, much more read than write. We can use std::shared_mutex, and use lock_guard for write thread and shared_lock for read thread.
