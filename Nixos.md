@@ -914,6 +914,77 @@ environment.pathsToLink = ["/share/applications" "/share/xdg-desktop-portal"]; è
 4. Figure out how you end up with `hardware.graphics.enable = true`
 5. Consider moving audio bluetooth and gpu into the hardware/io directory
 6. Make this workspace tabz
+
+## Session 18
+### Why did we remove a package from environment.systemPackages?
+Who actually runs the program? If I want every user to be able to run a command, `environment.systemPackages` makes sense. If a service is the only consumer, check its NixOS module first. The module can refer to the executable by its store path without putting it on everyone's PATH.
+
+I had a similar question about Neovim. Making the executable available and choosing my default editor are two separate things. For example, if `nvim` is already on my PATH, I can set this in Home Manager:
+
+```nix
+home.sessionVariables.EDITOR = lib.getExe pkgs.pug.config.build.package;
+```
+
+How do I test it? Start a fresh login session and run `git commit` without `-m`. If Git opens a different editor, check `git var GIT_EDITOR` as Git can override my default.
+
+### How do I keep my tabs when I split a window in hy3?
+Think of it as a tree. Suppose I have two tabs A and B. I want A to stay as it is, and I want B and C side by side inside the second tab.
+
+1. Create the two tabs first.
+2. Focus B and make the split inside that tab. Open C there.
+3. To add another tab at the same level as A, move focus up to the group containing B and C first.
+
+If I change the layout of the outer group, I lose the tab layout. The question to ask before pressing the key is which node I am operating on.
+
+### Should I put my monitor configuration in Nix?
+
+I thought it depended on how often I change it. Dawn gave a better example. I might use the same laptop display for a year and then need to connect a projector five minutes before a talk. How quickly do I need to change it when that happens?
+
+In our setup, Nix generates the Hyprland configuration which loads a local Lua file. I can edit the screen layout and scale in that file without rebuilding the system.
+
+What happens on the first login if the file doesn't exist? Use `home.activation` to create it after `writeBoundary`. The important detail is to preserve my edits on subsequent activations. Here is a simplified example assuming the directory already exists:
+
+```nix
+home.activation.ensureMonitors = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+  run touch "$HOME/.config/hypr/monitors.lua"
+'';
+```
+
+The file name has to match the Lua module we load. Test both cases in a VM. Start without the file, activate, add a comment to the file and activate again. The comment should still be there.
+
+### Why use NixOS Facter when I already have hardware-configuration.nix?
+My original question was whether Facter scans my computer every time I rebuild. In our setup we run the tool once per machine, review the JSON report and commit it. We can regenerate it when the hardware changes.
+
+The reason to do this became clearer when we talked about updating nixpkgs. Suppose the generator picked kernel module A for my device. If I commit that choice in `hardware-configuration.nix`, updating nixpkgs alone won't rewrite that line. If I keep the device information instead, an updated NixOS module can use the same report to choose B when support improves.
+
+```nix
+# Example with the report next to this Nix file
+hardware.facter.reportPath = ./facter.json;
+```
+
+Why does a relative path work here? `./facter.json` is a Nix path resolved relative to the file containing the expression. Quoting it as `"./facter.json"` gives me a string instead.
+
+This also explains why the generated hardware configuration cannot just be thrown away. I still have to account for the filesystems I created, swap and any machine-specific choices. For CPU microcode, we looked up the defaults in the modules before deciding whether an explicit setting was redundant.
+
+### What belongs in facter.json?
+- A built-in Bluetooth controller may be connected internally over USB. Removing every USB entry would lose useful information. Check the vendor and product IDs before deciding which device I am looking at.
+- An external keyboard I happened to plug in while scanning is a poor description of the laptop itself. Review serial numbers and other identifying information before committing.
+- The driver currently bound to a device can change with the kernel. Review fields such as `drivers` and `driver_modules` separately from the device identity. Check the diff and the resulting system before dropping anything.
+One useful debugging trick from this session was to bisect the list of probes when the scanner failed. We narrowed it down to the mouse probe on this machine, then checked the remaining set again.
+
+### How do I test a hardware migration?
+1. Separate the storage changes from the Facter migration. If I only moved definitions, I expect the same result.
+2. Use `nix-diff` to investigate changes in the system derivations. We saw `fprintd` and changes in the kernel module list. Look for actual additions and removals in a long diff where some entries may just have moved.
+3. Try the VM first. It has its own virtual disks, so a successful VM boot cannot tell me whether my laptop will mount its real root filesystem.
+4. We used `nh os boot .` to prepare the next boot, checked how to select the previous generation, then rebooted the laptop and reviewed the staged changes.
+
+### Homework
+
+1. Carry over from Session 17. Trace where `hardware.graphics.enable` becomes `true` on my machine. Find the actual definition and the option that triggered it.
+2. Add brightness controls. Consider moving the display-related configuration into `displays.nix`.
+3. Set up Tree-sitter code folding in Nixvim. Try folding one Bluetooth device in the JSON report without folding the whole list.
+4. Review the Linux-specific fields in `facter.json`. Prepare a separate branch or diff for Dawn to review. Keep uncertain entries for discussion.
+5. Think about the storage contract. If I create the partitions manually, what must exist before the NixOS configuration can use them? Sketch one example for the root filesystem and the EFI system partition. How will NixOS identify each one, which filesystem does it expect and where should it mount it?
 # Session from Online Video
 
 ## Introudction
